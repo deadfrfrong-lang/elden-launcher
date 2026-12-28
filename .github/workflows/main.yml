@@ -38,6 +38,8 @@ jobs:
             -d pixel_2 -p "$ANDROID_AVD_HOME"
           ls -la "$ANDROID_AVD_HOME"
           "$ANDROID_HOME/emulator/emulator" -list-avds
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           "$ANDROID_HOME/emulator/emulator" -avd elden-test -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data \
             > /tmp/elden-emulator.log 2>&1 &
