@@ -24,7 +24,7 @@ android {
             val store = System.getenv("EL_SIGN_STORE")
             val alias = System.getenv("EL_SIGN_ALIAS")
             val pass = System.getenv("EL_SIGN_PASS")
-            if (store != null && alias != null && pass != null && java.io.File(store).isFile()) {
+            if (store != null && alias != null && pass != null && file(store).isFile) {
                 storeFile = file(store)
                 storePassword = pass
                 keyAlias = alias
