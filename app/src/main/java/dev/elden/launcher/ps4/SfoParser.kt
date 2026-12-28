@@ -41,7 +41,7 @@ class SfoParser(private val data: ByteArray) {
         }
 
         repeat(count) {
-            val keyOffset = bb.int
+            val keyOffset = bb.short.toInt() and 0xFFFF
             val fmt = bb.short.toInt() and 0xFFFF
             val dataLen = bb.int
             bb.int // dataMaxLen
