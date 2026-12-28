@@ -20,7 +20,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-35;google_apis;x86_64'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-26;google_apis;x86_64'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
@@ -34,7 +34,7 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            -f -n elden-test -k "system-images;android-35;google_apis;x86_64" \
+            -f -n elden-test -k "system-images;android-26;google_apis;x86_64" \
             -d pixel_2 -p "$ANDROID_AVD_HOME"
           ls -la "$ANDROID_AVD_HOME"
           "$ANDROID_HOME/emulator/emulator" -list-avds
