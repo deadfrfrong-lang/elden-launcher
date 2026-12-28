@@ -35,9 +35,9 @@ class PkgParser(private val source: PkgSource) : AutoCloseable {
         private const val MAX_ENTRY_COUNT = 1_000_000L
         private const val MAX_NAMES_SIZE = 16 * 1024 * 1024
         private const val MAX_PLAIN_ENTRY_SIZE = 128 * 1024 * 1024
-        const val ENTRY_NAMES_ID = 0x0200
-        const val PARAM_SFO_ID = 0x1000
-        const val ICON0_ID = 0x1200
+        const val ENTRY_NAMES_ID = 0x0200L
+        const val PARAM_SFO_ID = 0x1000L
+        const val ICON0_ID = 0x1200L
         const val FLAG_ENCRYPTED = 0x80000000u
         const val KEY_INDEX_MASK = 0xF000u
         const val KEY_INDEX_SHIFT = 12
