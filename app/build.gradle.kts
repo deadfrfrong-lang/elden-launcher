@@ -10,13 +10,10 @@ android {
 
     defaultConfig {
         applicationId = "dev.elden.launcher"
-        minSdk = 33
+        minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     signingConfigs {
@@ -24,7 +21,7 @@ android {
             val store = System.getenv("EL_SIGN_STORE")
             val alias = System.getenv("EL_SIGN_ALIAS")
             val pass = System.getenv("EL_SIGN_PASS")
-            if (store != null && alias != null && pass != null && java.io.File(store).isFile()) {
+            if (store != null && alias != null && pass != null && file(store).isFile) {
                 storeFile = file(store)
                 storePassword = pass
                 keyAlias = alias

@@ -2,7 +2,6 @@ package dev.elden.launcher.ps4
 
 import java.io.EOFException
 import java.io.IOException
-import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -13,7 +12,7 @@ import java.nio.ByteOrder
  * Implements header + entry-table parsing per the PS4 PKG format (see
  * psdevwiki.com/ps4/PKG_files):
  *
- *  - Header is 0x2000 bytes, big-endian.
+ *  - Fixed header fields occupy the first 0x1000 bytes and are big-endian.
  *  - magic `0x7F434E54` (\x7fCNT) at 0x000.
  *  - entry_count u32 @0x010, entry_table_offset u32 @0x018.
  *  - content_id[36] @0x040, content_type u32 @0x074, content_flags u32 @0x078.
@@ -24,20 +23,21 @@ import java.nio.ByteOrder
  *  - Entry 0x0200 holds the filenames table; entry 0x1000 = param.sfo;
  *    0x1200 = icon0.png.
  *
- * The parser is **decryption-free**: it reads plaintext metadata (param.sfo,
- * icon0, digests, entry names) and exposes the PFS image extents for the
- * runtime layer to mount, exactly like the plaintext-only tooling upstream.
+ * The parser is **decryption-free**: it reads plaintext metadata and exposes
+ * the PFS image extents, but cannot install retail encrypted payloads.
  */
-class PkgParser(private val source: PkgSource) {
+class PkgParser(private val source: PkgSource) : AutoCloseable {
 
     companion object {
         const val MAGIC = 0x7F434E54
-        const val HEADER_SIZE = 0x2000
+        const val HEADER_SIZE = 0x1000
         const val ENTRY_SIZE = 0x20
-        const val ENTRY_NAMES_ID = 0x0200
-        const val PARAM_SFO_ID = 0x1000
-        const val ICON0_ID = 0x1200
-        const val PFS_IMAGE_ID = 0x0400
+        private const val MAX_ENTRY_COUNT = 1_000_000L
+        private const val MAX_NAMES_SIZE = 16 * 1024 * 1024
+        private const val MAX_PLAIN_ENTRY_SIZE = 128 * 1024 * 1024
+        const val ENTRY_NAMES_ID = 0x0200L
+        const val PARAM_SFO_ID = 0x1000L
+        const val ICON0_ID = 0x1200L
         const val FLAG_ENCRYPTED = 0x80000000u
         const val KEY_INDEX_MASK = 0xF000u
         const val KEY_INDEX_SHIFT = 12
@@ -54,8 +54,10 @@ class PkgParser(private val source: PkgSource) {
         val contentOffset: Long,
         val contentSize: Long,
         val contentId: String,
+        val drmType: Long,
         val contentType: Long,
         val contentFlags: Long,
+        val pfsImageFlags: Long,
         val pfsImageOffset: Long,
         val pfsImageSize: Long,
         val pkgSize: Long,
@@ -95,11 +97,11 @@ class PkgParser(private val source: PkgSource) {
         override fun close() = raf.close()
     }
 
-    /** Parse the fixed 0x2000-byte big-endian header. */
+    override fun close() = source.close()
+
+    /** Parse fixed fields from the first 0x1000-byte big-endian header block. */
     fun parseHeader(): PkgHeader {
-        val head = ByteArray(HEADER_SIZE)
-        val n = source.readAt(0, head, 0, HEADER_SIZE)
-        if (n < HEADER_SIZE) throw EOFException("PKG file shorter than header ($n < $HEADER_SIZE)")
+        val head = readExactAt(0, HEADER_SIZE, "PKG header")
         val buf = ByteBuffer.wrap(head).order(ByteOrder.BIG_ENDIAN)
 
         val magic = buf.int.toLong() and 0xFFFFFFFFL
@@ -118,9 +120,11 @@ class PkgParser(private val source: PkgSource) {
         buf.position(0x040)
         val contentIdBytes = ByteArray(0x24)
         buf.get(contentIdBytes)
-        val contentId = String(contentIdBytes).trimEnd('\u0000')
+        val contentId = String(contentIdBytes, Charsets.US_ASCII).trimEnd('\u0000')
+        buf.position(0x070); val drmType = buf.int.toLong() and 0xFFFFFFFFL
         buf.position(0x074); val contentType = buf.int.toLong() and 0xFFFFFFFFL
         buf.position(0x078); val contentFlags = buf.int.toLong() and 0xFFFFFFFFL
+        buf.position(0x408); val pfsImageFlags = buf.long
         buf.position(0x410); val pfsImageOffset = buf.long
         buf.position(0x418); val pfsImageSize = buf.long
         buf.position(0x430); val pkgSize = buf.long
@@ -131,16 +135,18 @@ class PkgParser(private val source: PkgSource) {
         return PkgHeader(
             pkgType, fileCount, entryCount, tableOffset,
             bodyOffset, bodySize, contentOffset, contentSize,
-            contentId, contentType, contentFlags,
+            contentId, drmType, contentType, contentFlags, pfsImageFlags,
             pfsImageOffset, pfsImageSize, pkgSize, titleId,
         )
     }
 
     /** Parse the full entry table; resolves names from the 0x0200 entry-names blob. */
     fun parseEntries(header: PkgHeader): List<PkgEntry> {
-        val table = ByteArray((header.entryCount * ENTRY_SIZE).toInt())
-        val n = source.readAt(header.entryTableOffset, table, 0, table.size)
-        if (n < table.size) throw EOFException("Entry table truncated")
+        if (header.entryCount !in 0L..MAX_ENTRY_COUNT) {
+            throw IOException("Unreasonable PKG entry count: ${header.entryCount}")
+        }
+        val tableSize = header.entryCount * ENTRY_SIZE
+        val table = readExactAt(header.entryTableOffset, tableSize.toInt(), "entry table")
 
         val entries = ArrayList<PkgEntry>(header.entryCount.toInt())
         val bb = ByteBuffer.wrap(table).order(ByteOrder.BIG_ENDIAN)
@@ -157,19 +163,18 @@ class PkgParser(private val source: PkgSource) {
             bb.long // skip padding
             raw.add(PkgEntry(id, nameOff, flags1, flags2, off, size, ""))
             if (id == ENTRY_NAMES_ID) {
-                namesBlob = ByteArray(size.toInt())
-                source.readAt(off, namesBlob, 0, namesBlob.size)
+                if (size > MAX_NAMES_SIZE) throw IOException("PKG entry names table is too large")
+                namesBlob = readExactAt(off, size.toInt(), "entry names")
             }
         }
 
         for (e in raw) {
             val name = namesBlob?.let { blob ->
-                val sb = StringBuilder()
-                var p = e.filenameOffset.toInt()
-                while (p < blob.size && blob[p] != 0.toByte()) {
-                    sb.append(blob[p].toInt().toChar()); p++
-                }
-                sb.toString()
+                if (e.filenameOffset >= blob.size) return@let ""
+                val start = e.filenameOffset.toInt()
+                var end = start
+                while (end < blob.size && blob[end] != 0.toByte()) end++
+                String(blob, start, end - start, Charsets.US_ASCII)
             } ?: ""
             entries.add(e.copy(name = name))
         }
@@ -184,14 +189,8 @@ class PkgParser(private val source: PkgSource) {
         if (entry.isEncrypted) {
             throw IOException("Entry 0x${entry.id.toString(16)} is encrypted; cannot read plaintext")
         }
-        val out = ByteArray(entry.size.toInt())
-        var done = 0
-        while (done < out.size) {
-            val r = source.readAt(entry.offset + done, out, done, out.size - done)
-            if (r <= 0) throw EOFException("Short read on entry 0x${entry.id.toString(16)}")
-            done += r
-        }
-        return out
+        if (entry.size > MAX_PLAIN_ENTRY_SIZE) throw IOException("PKG entry is too large to read into memory")
+        return readExactAt(entry.offset, entry.size.toInt(), "entry 0x${entry.id.toString(16)}")
     }
 
     /**
@@ -201,11 +200,15 @@ class PkgParser(private val source: PkgSource) {
      */
     fun verify(header: PkgHeader, entries: List<PkgEntry>): VerifyReport {
         val issues = ArrayList<String>()
-        if (header.pfsImageOffset + header.pfsImageSize > source.size()) {
+        val sourceSize = source.size()
+        if (!isRangeWithin(header.pfsImageOffset, header.pfsImageSize, sourceSize)) {
             issues.add("PFS image extends past end of file")
         }
-        if (header.pkgSize in 1 until source.size()) {
-            issues.add("header pkg_size smaller than actual file")
+        if (header.pkgSize != sourceSize) {
+            issues.add("header pkg_size ${header.pkgSize} does not match actual file size $sourceSize")
+        }
+        entries.firstOrNull { !isRangeWithin(it.offset, it.size, sourceSize) }?.let {
+            issues.add("entry 0x${it.id.toString(16)} extends past end of file")
         }
         if (header.titleId !in TITLE_IDS.split(',')) {
             issues.add("unexpected title ID ${header.titleId} (expected one of $TITLE_IDS)")
@@ -214,10 +217,34 @@ class PkgParser(private val source: PkgSource) {
         if (sfo == null) issues.add("missing param.sfo entry")
         val icon = findEntry(entries, ICON0_ID)
         if (icon == null) issues.add("missing icon0.png entry")
-        return VerifyReport(header, issues)
+        return VerifyReport(header, issues, entries.count { it.isEncrypted })
     }
 
-    data class VerifyReport(val header: PkgHeader, val issues: List<String>) {
+    private fun readExactAt(offset: Long, length: Int, label: String): ByteArray {
+        if (length < 0 || !isRangeWithin(offset, length.toLong(), source.size())) {
+            throw EOFException("$label is outside the PKG file")
+        }
+        val out = ByteArray(length)
+        var done = 0
+        while (done < length) {
+            val read = source.readAt(offset + done, out, done, length - done)
+            if (read <= 0) throw EOFException("Short read on $label")
+            if (read > length - done) throw IOException("Invalid read length for $label")
+            done += read
+        }
+        return out
+    }
+
+    private fun isRangeWithin(offset: Long, length: Long, totalSize: Long): Boolean =
+        offset >= 0L && length >= 0L && totalSize >= 0L &&
+            offset <= totalSize && length <= totalSize - offset
+
+    data class VerifyReport(
+        val header: PkgHeader,
+        val issues: List<String>,
+        val encryptedEntryCount: Int,
+    ) {
         val ok: Boolean get() = issues.isEmpty()
+        val hasEncryptedEntries: Boolean get() = encryptedEntryCount > 0
     }
 }

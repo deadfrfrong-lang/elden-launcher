@@ -2,8 +2,10 @@ package dev.elden.launcher
 
 import dev.elden.launcher.ps4.PkgParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -15,7 +17,7 @@ class PkgParserTest {
         val out = ByteArrayOutputStream()
         val header = ByteBuffer.allocate(0x2000).order(ByteOrder.BIG_ENDIAN)
         header.putInt(0x7F434E54)          // magic
-        header.putInt(0x81000001)          // pkg_type
+        header.putInt(0x81000001.toInt())  // pkg_type
         header.putInt(0)                   // 0x008
         header.putInt(1)                   // file_count @0x0C
         header.putInt(2)                   // entry_count @0x10
@@ -40,13 +42,15 @@ class PkgParserTest {
         // entry table @0x2A80: [0]=names (0x200), [1]=param.sfo (0x1000, plaintext)
         val table = ByteBuffer.allocate(0x40).order(ByteOrder.BIG_ENDIAN)
         table.putInt(0x200); table.putInt(0); table.putInt(0x40000000.toInt()); table.putInt(0)
-        table.putInt(0x2B00); table.putInt(8); table.putLong(0)
+        table.putInt(0x2B00); table.putInt(10); table.putLong(0)
         table.putInt(0x1000); table.putInt(0); table.putInt(0x40000000.toInt()); table.putInt(0)
         table.putInt(0x2B10); table.putInt(0x40); table.putLong(0)
+        while (out.size() < 0x2A80) out.write(0)
         out.write(table.array())
 
         // names blob @0x2B00: "param.sfo\u0000"
-        val names = "param.sfo\u0000x2".toByteArray()
+        val names = "param.sfo\u0000".toByteArray()
+        while (out.size() < 0x2B00) out.write(0)
         out.write(names)
         while (out.size() < 0x2B10) out.write(0)
         val sfo = ByteArray(0x40)
@@ -55,10 +59,13 @@ class PkgParserTest {
         return out.toByteArray()
     }
 
-    private class MemSrc(private val data: ByteArray) : PkgParser.PkgSource {
+    private class MemSrc(
+        private val data: ByteArray,
+        private val maxRead: Int = Int.MAX_VALUE,
+    ) : PkgParser.PkgSource {
         override fun readAt(offset: Long, buffer: ByteArray, bufferOffset: Int, len: Int): Int {
             val o = offset.toInt()
-            val n = minOf(len, data.size - o)
+            val n = minOf(len, maxRead, data.size - o)
             if (n <= 0) return -1
             System.arraycopy(data, o, buffer, bufferOffset, n)
             return n
@@ -92,6 +99,38 @@ class PkgParserTest {
         val entries = parser.parseEntries(h)
         assertEquals(2, entries.size)
         assertEquals("param.sfo", entries[1].name)
+    }
+
+    @Test
+    fun `reads header tables and names across short reads`() {
+        val parser = PkgParser(MemSrc(syntheticPkg(), maxRead = 7))
+        val header = parser.parseHeader()
+
+        assertEquals("param.sfo", parser.parseEntries(header)[1].name)
+    }
+
+    @Test
+    fun `rejects unreasonable entry counts before allocating`() {
+        val data = syntheticPkg().also {
+            ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN).putInt(0x10, Int.MAX_VALUE)
+        }
+        val parser = PkgParser(MemSrc(data))
+        val header = parser.parseHeader()
+
+        assertThrows(IOException::class.java) { parser.parseEntries(header) }
+    }
+
+    @Test
+    fun `reports encrypted entries without trying to decrypt them`() {
+        val data = syntheticPkg().also {
+            ByteBuffer.wrap(it).order(ByteOrder.BIG_ENDIAN).putInt(0x2AA8, 0xC0000000.toInt())
+        }
+        val parser = PkgParser(MemSrc(data))
+        val header = parser.parseHeader()
+        val report = parser.verify(header, parser.parseEntries(header))
+
+        assertEquals(1, report.encryptedEntryCount)
+        assertTrue(report.hasEncryptedEntries)
     }
 
     @Test

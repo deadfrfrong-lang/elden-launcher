@@ -36,7 +36,7 @@ class GameRuntime(private val context: Context) {
             multiplier = frameGen.multiplier,
             quality = frameGen.quality.ordinal,
         )
-        native.applyCpuTuning(cpu.bigCoreAffinity, cpu.enableSustainedPerf)
+        native.applyCpuTuning(cpu.effectiveMask(), cpu.enableSustainedPerf)
         val code = native.startRuntime(edition.name, gamePath, surface)
         return if (code == 0) LaunchResult.Success else LaunchResult.Failure(code)
     }

@@ -5,8 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build debug APK and JVM tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,9 +18,60 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 emulator system-images;android-26;google_apis;x86_64'
       - uses: gradle/actions/setup-gradle@v4
-      - run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+        with:
+          gradle-version: '8.10.2'
+      - name: Build and test
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Verify APK signature and install on emulator
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "^(package:|sdkVersion:|targetSdkVersion:)"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            -f -n elden-test -k "system-images;android-26;google_apis;x86_64" \
+            -d pixel_2 -p "$ANDROID_AVD_HOME"
+          ls -la "$ANDROID_AVD_HOME"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          "$ANDROID_HOME/emulator/emulator" -avd elden-test -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data \
+            > /tmp/elden-emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          sleep 5
+          if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+            cat /tmp/elden-emulator.log
+            exit 1
+          fi
+          if ! timeout 120s adb wait-for-device; then
+            cat /tmp/elden-emulator.log
+            ps -p "$EMULATOR_PID" -f || true
+            exit 1
+          fi
+          for attempt in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+            cat /tmp/elden-emulator.log
+            exit 1
+          fi
+          adb install "$APK"
+          adb logcat -c || true
+          adb shell am start -W -n dev.elden.launcher/.MainActivity
+          sleep 5
+          if ! adb shell pidof dev.elden.launcher; then
+            adb logcat -d -v time
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: elden-launcher-debug-apk
