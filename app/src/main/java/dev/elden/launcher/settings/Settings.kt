@@ -26,9 +26,7 @@ enum class FrameGenQuality(val cost: Float) {
     Off(0f), Quality(0.35f), Balanced(0.55f), Performance(0.75f), Ultra(0.9f)
 }
 
-/**
- * Frame-generation configuration (LSFG-style motion-compensated interpolation).
- */
+/** Frame-generation scheduling preferences; interpolation requires a runtime backend. */
 data class FrameGenConfig(
     val enabled: Boolean = false,
     val multiplier: Int = 2,
@@ -46,9 +44,10 @@ data class FrameGenConfig(
  */
 data class CpuTuning(
     val bigCoreAffinity: Long = 0xF0L,
+    val midCoreAffinity: Long = 0x0FL,
     val allowMidCluster: Boolean = true,
     val enableSustainedPerf: Boolean = true,
     val maxBigCorePercent: Int = 100,
 ) {
-    fun effectiveMask(): Long = if (allowMidCluster) bigCoreAffinity or 0x0FL else bigCoreAffinity
+    fun effectiveMask(): Long = bigCoreAffinity or if (allowMidCluster) midCoreAffinity else 0L
 }

@@ -16,6 +16,7 @@ class FramePacingController(private val engine: FrameGenerationEngine) {
     private var filled = 0
 
     fun onTick(baseFrameMs: Float, config: dev.elden.launcher.settings.FrameGenConfig): Boolean {
+        if (!baseFrameMs.isFinite() || baseFrameMs <= 0f) return false
         window[windowIdx] = baseFrameMs
         windowIdx = (windowIdx + 1) % window.size
         if (filled < window.size) filled++

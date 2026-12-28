@@ -19,4 +19,4 @@ Java_dev_elden_launcher_engine_NativeBridge_stopRuntime
 Java_dev_elden_launcher_engine_NativeBridge_pollFrameStats
 ```
 
-Implement them by forwarding to the runtime's existing tuning hooks (Banana Native's settings layer / Daedalus config) and the LSFG-style compositor described in `FrameGenerationEngine.kt`.
+The checked-in JNI implementations are logging stubs. A runtime integration must provide the runtime-specific launch and graphics hooks. `FrameGenerationEngine` only schedules pacing decisions; it does not interpolate image data. PS4 PKG parsing is limited to plaintext metadata and bounds validation: it does not decrypt retail package payloads or mount the PFS image.

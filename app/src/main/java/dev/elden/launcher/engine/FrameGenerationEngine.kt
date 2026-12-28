@@ -1,15 +1,12 @@
 package dev.elden.launcher.engine
 
-import dev.elden.launcher.settings.CpuTuning
 import dev.elden.launcher.settings.FrameGenConfig
+import dev.elden.launcher.settings.FrameGenQuality
 import dev.elden.present.AdaptivePacer
 
 /**
- * Hosts the frame generation pipeline on top of the native runtime surface.
- *
- * Strategy: the runtime presents at its native cadence; the frame-gen compositor
- * interpolates additional frames using motion-vector data, paced by
- * [AdaptivePacer] to avoid judder when base frame time fluctuates.
+ * Decides when a linked runtime may schedule an interpolated frame.
+ * This class does not synthesize frames; that requires a native runtime backend.
  */
 class FrameGenerationEngine {
 
@@ -22,13 +19,14 @@ class FrameGenerationEngine {
 
     /**
      * Called each present tick with the measured base frame time (ms).
-     * Returns true if an interpolated frame should be inserted this tick.
+     * Returns true when pacing permits an interpolated frame this tick.
      */
     fun shouldInsertInterpolatedFrame(baseFrameMs: Float, config: FrameGenConfig): Boolean {
-        if (!config.enabled || config.quality == dev.elden.launcher.settings.FrameGenQuality.Off) return false
-        val targetInterval = (baseFrameMs * config.multiplier)
-        val slot = pacer.nextSlot(targetInterval, baseFrameMs)
+        if (!config.enabled || config.quality == FrameGenQuality.Off) return false
+        if (!baseFrameMs.isFinite() || baseFrameMs <= 0f) return false
         if (config.autoDisableOnDrops && baseFrameMs > 40f) return false
-        return slot
+        configure(config)
+        val targetInterval = baseFrameMs * config.multiplier.coerceIn(2, 4)
+        return pacer.nextSlot(targetInterval, baseFrameMs)
     }
 }

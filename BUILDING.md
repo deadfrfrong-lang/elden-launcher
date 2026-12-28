@@ -8,12 +8,14 @@
 ## Build
 
 ```bash
-git clone https://github.com/DeadScripter/elden-launcher
+git clone https://github.com/deadfrfrong-lang/elden-launcher
 cd elden-launcher
-./gradlew :app:assembleDebug      # quick dev build
-./gradlew :app:assembleRelease    # release (signing via env vars EL_SIGN_STORE / EL_SIGN_ALIAS / EL_SIGN_PASS)
-./gradlew :app:testDebugUnitTest  # JVM unit tests
+gradle :app:assembleDebug      # quick dev build
+gradle :app:assembleRelease    # release (signing via env vars EL_SIGN_STORE / EL_SIGN_ALIAS / EL_SIGN_PASS)
+gradle :app:testDebugUnitTest  # JVM unit tests
 ```
+
+This repository does not include the Gradle wrapper; use Android Studio or install Gradle 8.9+.
 
 ## Linking the game runtimes
 

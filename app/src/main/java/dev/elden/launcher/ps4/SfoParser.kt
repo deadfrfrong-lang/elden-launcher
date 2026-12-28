@@ -15,8 +15,10 @@ class SfoParser(private val data: ByteArray) {
 
     companion object {
         const val MAGIC = 0x00505346 // 'PSF' with leading zero
-        const val FMT_UTF8 = 0x0004
-        const val FMT_INT32 = 0x0104
+        const val FMT_UTF8_SPECIAL = 0x0004
+        const val FMT_UTF8 = 0x0204
+        const val FMT_INT32 = 0x0404
+        private const val MAX_ENTRY_COUNT = 100_000
     }
 
     fun title(): String = string("TITLE") ?: ""
@@ -32,6 +34,11 @@ class SfoParser(private val data: ByteArray) {
         val keyTableStart = bb.int
         val dataTableStart = bb.int
         val count = bb.int
+        if (keyTableStart !in data.indices || dataTableStart !in data.indices ||
+            count !in 0..MAX_ENTRY_COUNT || 20L + count.toLong() * 16L > data.size
+        ) {
+            throw IOException("Invalid param.sfo table bounds")
+        }
 
         repeat(count) {
             val keyOffset = bb.int
@@ -39,13 +46,15 @@ class SfoParser(private val data: ByteArray) {
             val dataLen = bb.int
             bb.int // dataMaxLen
             val dataOffset = bb.int
-            if (fmt == FMT_UTF8) {
-                val key = readCString(keyTableStart + keyOffset)
-                if (key == key) {
-                    val start = dataTableStart + dataOffset
-                    val len = minOf(dataLen, data.size - start)
-                    if (start in data.indices && len > 0) {
-                        return String(data, start, len, Charsets.UTF_8).trimEnd('\u0000')
+            if (fmt == FMT_UTF8 || fmt == FMT_UTF8_SPECIAL) {
+                val entryKey = readCString(keyTableStart.toLong() + keyOffset)
+                if (entryKey == key) {
+                    val start = dataTableStart.toLong() + dataOffset
+                    if (dataLen < 0 || start < 0L || start + dataLen > data.size) {
+                        throw IOException("Invalid param.sfo value bounds for $key")
+                    }
+                    if (dataLen > 0) {
+                        return String(data, start.toInt(), dataLen, Charsets.UTF_8).trimEnd('\u0000')
                     }
                 }
             }
@@ -53,10 +62,11 @@ class SfoParser(private val data: ByteArray) {
         return null
     }
 
-    private fun readCString(at: Int): String {
-        if (at !in data.indices) return ""
-        var end = at
+    private fun readCString(at: Long): String {
+        if (at !in 0 until data.size.toLong()) return ""
+        val start = at.toInt()
+        var end = start
         while (end < data.size && data[end] != 0.toByte()) end++
-        return String(data, at, end - at, Charsets.UTF_8)
+        return String(data, start, end - start, Charsets.UTF_8)
     }
 }

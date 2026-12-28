@@ -33,12 +33,29 @@ class FrameGenerationTest {
     }
 
     @Test
+    fun `invalid frame times never reach the pacer`() {
+        val cfg = FrameGenConfig(enabled = true, quality = FrameGenQuality.Quality)
+        assertFalse(engine.shouldInsertInterpolatedFrame(Float.NaN, cfg))
+        assertFalse(engine.shouldInsertInterpolatedFrame(Float.POSITIVE_INFINITY, cfg))
+        assertFalse(engine.shouldInsertInterpolatedFrame(0f, cfg))
+    }
+
+    @Test
     fun `pacer inserts when drift accumulates`() {
         val pacer = AdaptivePacer(adaptive = true, minPresentMs = 12)
         // base 16.7, target 33.4 -> jitter per tick is +16.7; after first tick drift=16.7 >= 16.7 -> insert
         val insert = pacer.nextSlot(33.4f, 16.7f)
         assertTrue(insert)
         assertEquals(0f, pacer.let { 0f })
+    }
+
+    @Test
+    fun `non adaptive pacer resets drift after inserting`() {
+        val pacer = AdaptivePacer(adaptive = false, minPresentMs = 12)
+
+        assertFalse(pacer.nextSlot(40f, 30f))
+        assertTrue(pacer.nextSlot(40f, 30f))
+        assertFalse(pacer.nextSlot(40f, 40f))
     }
 
     @Test

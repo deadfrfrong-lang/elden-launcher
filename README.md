@@ -2,64 +2,71 @@
 
 <p align="center"><img src="https://img.shields.io/badge/platform-Android%2013%2B-green" alt="Android 13+"/></p>
 
-**Elden Launcher** is a modern, high-performance Android launcher/runtime for playing **Elden Ring** from your own dumps — supporting both the **Nintendo Switch 2 (Tarnished Edition)** and **PlayStation 4** editions in a single app.
+**Elden Launcher** is an Android launcher prototype for managing performance and graphics options for your own game files. Its standalone build includes a Compose UI and tuning logic; game runtimes are not bundled.
 
-It is a ground-up remake of [Elden Native](https://github.com/0xm3trix/elden-native) with a redesigned UI, deeper performance tooling, broader CPU compatibility, frame generation, and improved graphics pipelines.
+The project is an independent implementation and is not affiliated with FromSoftware, Bandai Namco, Nintendo, or Sony.
 
 > ⚠️ **The launcher ships no game files. You must provide your own copy of the game.**
 
 ---
 
-## Why a remake
+## What this project includes
 
-| Area | Elden Native | Elden Launcher |
-|---|---|---|
-| UI | Legacy Java views, sideways tile row | Modern **Jetpack Compose**, Material 3, adaptive wide/narrow panes, theme engine |
-| CPU compatibility | Single launch profile | Per-device **CPU core governor** (big/mid/little pinning, big-core affinity, per-cluster governor hints) — broadens ARM64 device support incl. without RCpc quirks |
-| Frame generation | LSFG present, minimal tuning | **Frame Gen v2**: LSFG-style motion-compensated interpolation with adaptive pacing, quality presets (Off / Quality / Balanced / Performance / Ultra), auto-disable on dropped-frame detection |
-| Graphics | Fixed presets | **Graphics profiles** (Fidelity / Balanced / Performance / Battery), dynamic resolution scaling with GPU-load feedback, anisotropic filtering tiers, Mali GPU bridge integration |
-| Optimization | Manual | **Auto-tune**: benchmark quick-run at first launch picks a profile per device |
+| Area | Included in this repository |
+|---|---|
+| UI | Jetpack Compose launcher screens and theme toggle |
+| CPU compatibility | Sysfs-based CPU frequency grouping and affinity-mask planning; actual application depends on a linked runtime |
+| Frame generation | Quality settings and adaptive pacing decisions; no interpolation backend is bundled |
+| Graphics | Fidelity / Balanced / Performance / Battery profiles are forwarded through JNI stubs |
+| Runtime | Integration instructions only; game runtimes and game data are not included |
+
+**Performance note:** the JNI layer in this repository is a standalone stub: it logs tuning calls and does not launch a game, apply graphics settings, or generate frames. Real FPS gains require a compatible runtime and graphics backend to be integrated and tested on the target device. The launcher cannot guarantee a performance improvement across devices.
 
 ## Supported editions
 
 | Edition | Status | Format |
 |---|---|---|
-| Nintendo Switch 2 (Tarnished Ed., v1.0.1, Title ID `0400F5802371E000`) | Supported | `.nup` |
-| PlayStation 4 (v1.00 / 1.17; `CUSA18581`, `CUSA18723`, `CUSA28527`, `CUSA28863`) | Experimental | `.pkg` or extracted folder |
+| Nintendo Switch 2 (Tarnished Edition) | Not bundled; runtime integration required | `.nup` |
+| PlayStation 4 | PKG metadata inspection only; encrypted retail payloads are not installable by this build | `.pkg` or extracted folder |
 
 ## Requirements
 
-- Android 13+ · 64-bit ARM (big.LITTLE or full big-core)
-- Storage for your game dump + preparation + shader cache
-- PS4 path: ARM64 CPU with RCpc support, 4 KB pages
+- Android 13+ · 64-bit ARM · Vulkan-capable device
+- Storage/runtime requirements depend on the runtime you integrate
+
+### PS4 package handling
+
+The `.pkg` reader validates the big-endian package header and entry table, reports Elden Ring title IDs, and can read plaintext metadata entries such as `param.sfo`. A package is a container, not an extracted game directory: retail packages can contain encrypted entries and a PFS image that this launcher does not decrypt or mount. The current Android app does not install or launch PS4 packages; a separately integrated, legally usable runtime is required.
+
+The layout follows the [PS4 PKG format notes](https://psdevwiki.com/ps4/PKG_files) and an [observed retail-package field map](https://github.com/LoreanXavier/pt-pc/blob/main/docs/formats/pkg.md); the latter is an example, not an Elden Ring dump.
 
 ## Build
 
 ```bash
 git clone https://github.com/DeadScripter/elden-launcher
 cd elden-launcher
-./gradlew :app:assembleRelease
+gradle :app:assembleRelease
 ```
 
-Output: `app/build/outputs/apk/release/app-release.apk` (unsigned unless signing env vars are set: `EL_SIGN_STORE`, `EL_SIGN_ALIAS`, `EL_SIGN_PASS`).
+Use Android Studio or an installed Gradle 8.9+ (this repository does not include the Gradle wrapper). Output: `app/build/outputs/apk/release/app-release.apk` (unsigned unless signing env vars are set: `EL_SIGN_STORE`, `EL_SIGN_ALIAS`, `EL_SIGN_PASS`). This APK contains the launcher prototype only.
 
 Debug build:
 
 ```bash
-./gradlew :app:assembleDebug
-./gradlew :app:testDebugUnitTest
+gradle :app:assembleDebug
+gradle :app:testDebugUnitTest
 ```
 
 ## Project layout
 
 ```
 app/src/main/java/dev/elden/launcher/
-├── MainActivity.kt          # Compose entry, adaptive single/dual-pane navigation
-├── ui/                      # Compose screens: Home, GameDetail, Settings
-├── settings/                # FrameGeneration, GraphicsProfile, CpuTuning models + logic
-├── engine/                  # FrameGen controller, DRS governor, CpuGovernor, RuntimeBridge
-└── runtime/                 # Switch2Runtime (Banana Native) / Ps4Runtime (Daedalus) adapters
-app/src/main/cpp/            # JNI glue (framegen_native) + integration notes for upstream runtimes
+├── MainActivity.kt          # Compose entry point
+├── ui/                      # Compose launcher screens and theme
+├── settings/                # FrameGeneration, GraphicsProfile, CpuTuning models
+├── engine/                  # Frame pacing, DRS logic, CPU topology, JNI declarations
+└── ps4/                     # Package and param.sfo parsing/install utilities
+app/src/main/cpp/            # JNI stubs + integration notes for upstream runtimes
 app/src/test/                # Unit tests for settings logic, governor, pacing
 ```
 
