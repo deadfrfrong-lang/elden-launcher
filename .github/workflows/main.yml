@@ -65,7 +65,7 @@ jobs:
             exit 1
           fi
           adb install "$APK"
-          adb logcat -c
+          adb logcat -c || true
           adb shell am start -W -n dev.elden.launcher/.MainActivity
           sleep 5
           if ! adb shell pidof dev.elden.launcher; then
