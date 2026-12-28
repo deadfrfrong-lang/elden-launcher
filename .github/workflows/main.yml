@@ -31,9 +31,12 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "^(package:|sdkVersion:|targetSdkVersion:)"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
-            --force --name elden-test --package "system-images;android-35;google_apis;x86_64" \
-            --device pixel_2
+            -f -n elden-test -k "system-images;android-35;google_apis;x86_64" \
+            -d pixel_2 -p "$ANDROID_AVD_HOME"
+          ls -la "$ANDROID_AVD_HOME"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd elden-test -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data \
