@@ -36,8 +36,18 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd elden-test -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data \
             > /tmp/elden-emulator.log 2>&1 &
-          adb wait-for-device
-          for attempt in $(seq 1 180); do
+          EMULATOR_PID=$!
+          sleep 5
+          if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+            cat /tmp/elden-emulator.log
+            exit 1
+          fi
+          if ! timeout 120s adb wait-for-device; then
+            cat /tmp/elden-emulator.log
+            ps -p "$EMULATOR_PID" -f || true
+            exit 1
+          fi
+          for attempt in $(seq 1 120); do
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               break
             fi
