@@ -1,6 +1,6 @@
 # Elden Launcher
 
-<p align="center"><img src="https://img.shields.io/badge/platform-Android%2013%2B-green" alt="Android 13+"/></p>
+<p align="center"><img src="https://img.shields.io/badge/platform-Android%208%2B-green" alt="Android 8+"/></p>
 
 **Elden Launcher** is an Android launcher prototype for managing performance and graphics options for your own game files. Its standalone build includes a Compose UI and tuning logic; game runtimes are not bundled.
 
@@ -31,7 +31,7 @@ The project is an independent implementation and is not affiliated with FromSoft
 
 ## Requirements
 
-- Android 13+ · 64-bit ARM · Vulkan-capable device
+- Android 8.0+ (API 26+) · no Vulkan requirement for the launcher UI; an integrated game runtime may impose additional hardware requirements
 - Storage/runtime requirements depend on the runtime you integrate
 
 ### PS4 package handling
