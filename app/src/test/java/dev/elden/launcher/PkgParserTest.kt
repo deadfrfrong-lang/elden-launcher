@@ -17,7 +17,7 @@ class PkgParserTest {
         val out = ByteArrayOutputStream()
         val header = ByteBuffer.allocate(0x2000).order(ByteOrder.BIG_ENDIAN)
         header.putInt(0x7F434E54)          // magic
-        header.putInt(0x81000001)          // pkg_type
+        header.putInt(0x81000001.toInt())  // pkg_type
         header.putInt(0)                   // 0x008
         header.putInt(1)                   // file_count @0x0C
         header.putInt(2)                   // entry_count @0x10
